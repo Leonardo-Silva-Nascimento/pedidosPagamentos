@@ -26,6 +26,7 @@ const schema = z.object({
   PAGSMILE_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   SIMULATOR_PUBLIC_URL: optional,
   WORKER_INTERVAL_MS: z.coerce.number().int().positive().default(2_000),
+  WRITE_RATE_LIMIT: z.coerce.number().int().positive().default(30),
   METRICS_TOKEN: optional,
   WEB_DIST_DIR: optional,
 });

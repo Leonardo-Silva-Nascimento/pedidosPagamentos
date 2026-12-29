@@ -89,7 +89,7 @@ export function createApp({ config, db, logger, gateway, payments }: AppDeps) {
   const products = productRouters(db, auth);
   api.use('/products', products.pub);
   api.use('/admin/products', products.admin);
-  const order = orderRouters(orders, payments, auth, testing ? 1000 : 30);
+  const order = orderRouters(orders, payments, auth, config.WRITE_RATE_LIMIT);
   api.use('/orders', order.customer);
   api.use('/admin/orders', order.admin);
   api.use(() => {

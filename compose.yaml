@@ -17,12 +17,13 @@ x-app: &app
     SIMULATOR_PUBLIC_URL: ${SIMULATOR_PUBLIC_URL-http://localhost:4010}
     WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-2000}
     METRICS_TOKEN: ${METRICS_TOKEN:-}
+    WRITE_RATE_LIMIT: ${WRITE_RATE_LIMIT:-30}
 
 services:
   db:
     image: postgres:18-alpine
     environment: { POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: pedidos }
-    ports: ["127.0.0.1:5433:5432"]
+    ports: ["127.0.0.1:${DB_HOST_PORT:-5433}:5432"]
     volumes:
       - db-data:/var/lib/postgresql
       - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
@@ -43,7 +44,7 @@ services:
 
   api:
     <<: *app
-    ports: ["127.0.0.1:3000:3000"]
+    ports: ["127.0.0.1:${API_HOST_PORT:-3000}:3000"]
     depends_on: { migrate: { condition: service_completed_successfully } }
     restart: unless-stopped
     healthcheck:
@@ -61,7 +62,7 @@ services:
   simulator:
     <<: *app
     command: ["node", "apps/simulator/dist/main.js"]
-    ports: ["127.0.0.1:4010:4010"]
+    ports: ["127.0.0.1:${SIMULATOR_HOST_PORT:-4010}:4010"]
     restart: unless-stopped
 
 volumes:

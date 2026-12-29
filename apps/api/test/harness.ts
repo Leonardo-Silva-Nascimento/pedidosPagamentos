@@ -32,6 +32,7 @@ export async function createHarness() {
     PAGSMILE_SECURITY_KEY: KEY,
     PAGSMILE_NOTIFY_URL: 'http://127.0.0.1/webhook',
     PAGSMILE_TIMEOUT_MS: String(PROVIDER_TIMEOUT_MS),
+    WRITE_RATE_LIMIT: '1000',
   });
   const logger = createLogger(config.LOG_LEVEL);
   const db = createPool(databaseUrl);
