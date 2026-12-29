@@ -1,11 +1,9 @@
 # ADR 0001: monólito modular com PostgreSQL
 
-> RASCUNHO gerado com IA. Revisar e reescrever com as próprias palavras antes da entrega.
+**Contexto.** Produtos, pedidos e pagamentos precisam mudar juntos e de forma consistente: confirmar um pagamento altera a cobrança, o pedido e o histórico na mesma transação. A equipe é pequena e o volume ainda não justifica operar vários serviços.
 
-**Contexto.** Produtos, pedidos e pagamentos precisam mudar juntos de forma consistente. A equipe e o volume são pequenos.
+**Decisão.** Um único repositório com dois processos: API (Express) e worker, ambos lendo os mesmos módulos em `apps/api/src/modules`. O domínio conhece o provedor de pagamento só pela porta `payments/gateway.ts` — trocar de provedor é trocar a implementação da porta, não o módulo. PostgreSQL guarda os dados e também a fila de reconciliação: `payments.next_check_at` marca quando um pagamento pendente deve ser reconsultado, e o worker consome com `FOR UPDATE SKIP LOCKED`, o que permite vários workers sem coordenação externa.
 
-**Decisão.** Um único código com dois processos: API (Express) e worker. Módulos em `apps/api/src/modules`; o domínio conhece o provedor só pela porta `payments/gateway.ts`. PostgreSQL guarda os dados e também a fila de reconciliação (`payments.next_check_at` com `FOR UPDATE SKIP LOCKED`).
+**Alternativas.** Microsserviços exigiriam transações distribuídas (ou saga) para algo que hoje cabe numa transação só. Redis ou RabbitMQ seriam mais um serviço a operar e criariam escrita dupla — banco e fila — sem outbox, ou seja, um caminho novo para inconsistência. ORM foi dispensado porque o centro da solução são travas, índices parciais e `ON CONFLICT`, que o ORM esconde ou dificulta; o custo aceito é escrever SQL à mão.
 
-**Alternativas.** Microsserviços trariam transações distribuídas sem necessidade. Redis ou RabbitMQ seriam mais um serviço a operar e criariam escrita dupla (banco e fila) sem outbox. ORM: dispensado porque travas, índices parciais e `ON CONFLICT` são o centro da solução; o custo é escrever SQL à mão.
-
-**Consequências.** Um deploy, uma transação. A fila disputa recursos com o banco: com volume alto ou novos consumidores (e-mail, nota fiscal), o passo seguinte é uma tabela outbox publicando em SQS ou RabbitMQ.
+**Consequências.** Um deploy, uma transação, um lugar para olhar quando algo falha. A fila de reconciliação disputa recursos com o banco, e o worker compete com a API por conexões — monitorar isso é parte da operação. Com volume alto ou novos consumidores (e-mail, nota fiscal), o passo seguinte é uma tabela outbox publicando em SQS ou RabbitMQ, mantendo o mesmo contrato de porta para o resto do domínio.
