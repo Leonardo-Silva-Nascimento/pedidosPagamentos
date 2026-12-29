@@ -4,7 +4,7 @@ import { withTransaction, type Db } from '../../shared/db.ts';
 import { conflict, notFound } from '../../shared/errors.ts';
 import type { Logger } from '../../shared/logger.ts';
 import { paymentTransitions } from '../../shared/metrics.ts';
-import { changeOrderStatus, lockOrder } from '../orders/orders.repo.ts';
+import { addHistory, changeOrderStatus, lockOrder } from '../orders/orders.repo.ts';
 import type { PaymentGateway, TradeSnapshot } from './gateway.ts';
 import { claimDue, findActive, toPaymentView, type PaymentRow, type PaymentStatus } from './payments.repo.ts';
 
@@ -94,6 +94,28 @@ export class PaymentsService {
     const { rows } = await this.db.query<PaymentRow>('SELECT * FROM payments WHERE id = $1', [payment.id]);
     if (rows[0]!.status !== 'CREATING') paymentTransitions.inc({ to: rows[0]!.status, source: 'create' });
     return toPaymentView(rows[0]!);
+  }
+
+  /**
+   * Um administrador declara que tratou uma cobrança sinalizada (divergência ou estorno pendente):
+   * limpa os sinais e registra quem fez e por quê. Nunca é automático — só um humano sabe se a
+   * divergência foi investigada ou se o estorno foi feito no painel do provedor.
+   */
+  async resolveAttention(orderId: string, paymentId: string, actor: string, reason: string): Promise<void> {
+    await withTransaction(this.db, async (tx) => {
+      const order = await lockOrder(tx, orderId);
+      if (!order) throw notFound('Pedido');
+      const { rows } = await tx.query<PaymentRow>('SELECT * FROM payments WHERE id = $1 AND order_id = $2 FOR UPDATE', [paymentId, orderId]);
+      const payment = rows[0];
+      if (!payment) throw notFound('Cobrança');
+      if (!payment.refund_required && payment.review_reason === null) {
+        throw conflict('NOTHING_TO_RESOLVE', 'Esta cobrança não está sinalizada.');
+      }
+      await tx.query('UPDATE payments SET refund_required = false, review_reason = NULL, updated_at = now() WHERE id = $1', [paymentId]);
+      // Auditoria: o status do pedido não muda; o registro documenta a decisão humana.
+      await addHistory(tx, orderId, order.status, order.status, actor, `Sinalização resolvida: ${reason}`);
+      this.logger.info({ paymentId, orderId, actor }, 'sinalizacao de pagamento resolvida');
+    });
   }
 
   /** Aplica, de forma idempotente, o que o provedor informou sobre uma cobranca. */

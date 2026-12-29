@@ -106,6 +106,16 @@ export function AdminOrder() {
       setError(err);
     }
   }
+  async function resolve(paymentId: string) {
+    const reason = prompt('O que foi feito? (ex.: estorno emitido no painel do provedor; valor conferido)')?.trim();
+    if (!reason || reason.length < 3) return;
+    setError(null);
+    try {
+      setOrder(await api<Order>(`/admin/orders/${id}/payments/${paymentId}/resolve`, { method: 'POST', body: { reason } }));
+    } catch (err) {
+      setError(err);
+    }
+  }
   if (!order) return error != null ? <ErrorBox error={error} /> : <Loading label="Carregando pedido…" />;
   return (
     <>
@@ -124,6 +134,9 @@ export function AdminOrder() {
             {p.failureCode && <span>Motivo: <code>{p.failureCode}</code></span>}
             {p.refundRequired && <span className="flag">Estornar no painel do provedor</span>}
             {p.reviewReason && <span className="flag">Analisar: {p.reviewReason}</span>}
+            {user.role === 'ADMIN' && (p.refundRequired || p.reviewReason) && (
+              <button className="btn small" onClick={() => void resolve(p.id)}>Marcar como resolvido</button>
+            )}
           </li>))}
         </ul>
       </section>

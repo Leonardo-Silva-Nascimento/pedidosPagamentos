@@ -66,10 +66,17 @@ export function orderRouters(orders: OrdersService, payments: PaymentsService, a
   const admin = Router();
   admin.get('/', requireRole(auth, 'ADMIN', 'VIEWER'), async (req, res) => void res.json(await orders.list(parse(listQuery, req.query))));
   admin.get('/:id', requireRole(auth, 'ADMIN', 'VIEWER'), async (req, res) => void res.json(await orders.get(parse(idParam, req.params).id)));
+  const reasonBody = z.strictObject({ reason: z.string().trim().min(3).max(200) });
   admin.post('/:id/cancel', requireRole(auth, 'ADMIN'), async (req, res) => {
     const { id } = parse(idParam, req.params);
-    const { reason } = parse(z.strictObject({ reason: z.string().trim().min(3).max(200) }), req.body);
+    const { reason } = parse(reasonBody, req.body);
     await orders.cancel(id, `user:${currentUser(res).id}`, reason);
+    res.json(await orders.get(id));
+  });
+  admin.post('/:id/payments/:paymentId/resolve', requireRole(auth, 'ADMIN'), async (req, res) => {
+    const { id, paymentId } = parse(z.object({ id: z.uuid(), paymentId: z.uuid() }), req.params);
+    const { reason } = parse(reasonBody, req.body);
+    await payments.resolveAttention(id, paymentId, `user:${currentUser(res).id}`, reason);
     res.json(await orders.get(id));
   });
   return { customer, admin };
