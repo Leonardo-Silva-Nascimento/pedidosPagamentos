@@ -92,7 +92,7 @@ export class Simulator {
       const mode = form.get('mode') ?? '';
       if (mode in MODES) this.mode = mode as Mode;
       this.webhooks = form.has('webhooks');
-      return this.redirect(res, 'Configuração aplicada');
+      return this.redirect(res, `Aplicado: ${MODES[this.mode].toLowerCase()}, webhooks ${this.webhooks ? 'ligados' : 'desligados'}`);
     }
     if (req.method === 'POST' && path === '/simulador/liquidar') {
       const form = new URLSearchParams(raw);
@@ -154,9 +154,9 @@ export class Simulator {
     const rows = [...this.trades.values()].reverse().map((t) => `<tr><td>${esc(t.subject)}<br><small>${esc(t.outTradeNo)}</small></td><td>R$ ${esc(t.amount)}</td><td>${esc(t.status)}</td><td class="acts">${button(t.outTradeNo, 'SUCCESS', 'Pagar')}${button(t.outTradeNo, 'EXPIRED', 'Expirar')}${button(t.outTradeNo, 'REFUNDED', 'Estornar')}</td></tr>`).join('');
     const options = Object.entries(MODES).map(([k, v]) => `<option value="${k}"${k === this.mode ? ' selected' : ''}>${v}</option>`).join('');
     return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Simulador de pagamentos</title>
-<style>body{font:16px/1.5 system-ui;max-width:880px;margin:32px auto;padding:0 16px;color:#1c1917}h1{font-size:1.4rem}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px 8px;border-bottom:1px solid #ddd}.acts{display:flex;gap:6px;flex-wrap:wrap}form{margin:0}button,select{font:inherit;padding:4px 10px}.msg{background:#eef6ee;padding:8px 12px}small{color:#666;word-break:break-all}</style>
+<style>body{font:16px/1.5 system-ui;max-width:880px;margin:32px auto;padding:0 16px;color:#1c1917}h1{font-size:1.4rem}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px 8px;border-bottom:1px solid #ddd}.acts{display:flex;gap:6px;flex-wrap:wrap}form{margin:0}button,select{font:inherit;padding:4px 10px}.msg{background:#eef6ee;padding:8px 12px}.warn{background:#fdf0d5;padding:8px 12px}small{color:#666;word-break:break-all}</style>
 <h1>Simulador de pagamentos</h1><p>Faz o papel da Pagsmile no ambiente local. Nenhum valor real é movimentado.</p>${msg ? `<p class="msg" role="status">${esc(msg)}</p>` : ''}
-<form method="post" action="/simulador/modo"><label>Comportamento <select name="mode">${options}</select></label> <label><input type="checkbox" name="webhooks"${this.webhooks ? ' checked' : ''}> Enviar webhooks</label> <button>Aplicar</button></form>
+<form method="post" action="/simulador/modo"><label>Comportamento <select name="mode" onchange="this.form.submit()">${options}</select></label> <label><input type="checkbox" name="webhooks" onchange="this.form.submit()"${this.webhooks ? ' checked' : ''}> Enviar webhooks</label> <noscript><button>Aplicar</button></noscript></form>${this.mode === 'normal' && this.webhooks ? '' : '<p class="warn">Falha simulada ativa. Volte ao funcionamento normal ao terminar.</p>'}
 <h2>Cobranças</h2>${rows ? `<table><tr><th>Cobrança</th><th>Valor</th><th>Estado</th><th>Ações</th></tr>${rows}</table>` : '<p>Nenhuma cobrança ainda. Crie um pedido na loja e recarregue.</p>'}</html>`;
   }
 }
