@@ -12,6 +12,9 @@ export interface User {
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
+/** Sessões simultâneas por usuário. Acima disso, as mais antigas são descartadas no login. */
+const MAX_SESSIONS_PER_USER = 10;
+
 export class AuthService {
   private readonly db: Db;
   private readonly ttlMinutes: number;
@@ -38,6 +41,12 @@ export class AuthService {
     await this.db.query(
       "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + $3 * interval '1 minute')",
       [sha256(token), user.id, this.ttlMinutes],
+    );
+    // Teto por usuario: descarta as sessoes mais antigas alem do limite, para elas nao se acumularem.
+    await this.db.query(
+      `DELETE FROM sessions WHERE user_id = $1 AND token_hash NOT IN (
+         SELECT token_hash FROM sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2)`,
+      [user.id, MAX_SESSIONS_PER_USER],
     );
     return { token, user: { id: user.id, email: user.email, role: user.role } };
   }

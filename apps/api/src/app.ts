@@ -68,14 +68,14 @@ export function createApp({ config, db, logger, gateway, payments }: AppDeps) {
       res.status(503).json({ status: 'unavailable' });
     }
   });
-  if (config.METRICS_TOKEN) {
-    const digest = (v: string) => createHash('sha256').update(v).digest();
-    const expected = digest(`Bearer ${config.METRICS_TOKEN}`);
-    app.get('/metrics', async (req, res) => {
-      if (!timingSafeEqual(digest(req.get('authorization') ?? ''), expected)) throw notFound('Recurso');
-      res.type(registry.contentType).send(await registry.metrics());
-    });
-  }
+  // Sempre registrado, para /metrics nunca cair no catch-all que serve a interface.
+  // Sem token configurado, a rota responde 404, como se não existisse.
+  const digest = (v: string) => createHash('sha256').update(v).digest();
+  const expected = config.METRICS_TOKEN ? digest(`Bearer ${config.METRICS_TOKEN}`) : null;
+  app.get('/metrics', async (req, res) => {
+    if (!expected || !timingSafeEqual(digest(req.get('authorization') ?? ''), expected)) throw notFound('Recurso');
+    res.type(registry.contentType).send(await registry.metrics());
+  });
 
   const api = express.Router();
   api.use((_req, res, next) => {
