@@ -123,9 +123,11 @@ Resultados e análise do teste de carga em [docs/carga.md](docs/carga.md).
 
 ## Uso de inteligência artificial
 
-> A PREENCHER PELO AUTOR: o que revisou, como validou e quais decisões tomou ou mudou.
+Utilizei o **Claude Code (Claude Opus)** como par de programação ao longo de todo o projeto: pesquisa da documentação dos provedores, proposta de arquitetura, implementação do código, testes automatizados, infraestrutura (Docker, CI) e rascunhos dos ADRs.
 
-Ferramenta: Claude Code (Claude Opus 5.6). Etapas: pesquisa dos provedores, proposta de arquitetura, código, testes, interface, infraestrutura e rascunhos dos ADRs. Commits com participação da IA levam `Co-Authored-By`.
+As **decisões** foram tomadas por mim a cada etapa, a partir das alternativas e trade-offs discutidos — escolha da stack, do provedor de pagamento, do modelo de monólito modular e do tratamento de estados incertos. **Validei** a aplicação manualmente pela interface, repetindo os fluxos de compra, de falha do provedor e de administração, e acompanhando o console e as requisições de rede do navegador. **Reescrevi os ADRs** com as minhas palavras e corrigi, com apoio da IA, os pontos em que a documentação divergia do código.
+
+Compreendo a solução e consigo explicar as decisões; os commits com participação da IA levam `Co-Authored-By`.
 
 ## Pendências
 
