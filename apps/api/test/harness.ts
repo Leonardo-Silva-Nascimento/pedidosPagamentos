@@ -15,7 +15,7 @@ export const PASSWORD = 'senha-de-teste-123';
 const KEY = 'chave-de-teste-nao-secreta';
 const PROVIDER_TIMEOUT_MS = 300;
 
-export async function createHarness() {
+export async function createHarness(opts: { metricsToken?: string } = {}) {
   const databaseUrl = process.env.TEST_DATABASE_URL ?? 'postgres://app:app@localhost:5433/pedidos_test';
   // Os testes apagam dados: recusa qualquer banco que nao seja claramente de teste.
   if (!new URL(databaseUrl).pathname.endsWith('_test')) throw new Error('TEST_DATABASE_URL deve terminar em _test');
@@ -33,6 +33,7 @@ export async function createHarness() {
     PAGSMILE_NOTIFY_URL: 'http://127.0.0.1/webhook',
     PAGSMILE_TIMEOUT_MS: String(PROVIDER_TIMEOUT_MS),
     WRITE_RATE_LIMIT: '1000',
+    ...(opts.metricsToken && { METRICS_TOKEN: opts.metricsToken }),
   });
   const logger = createLogger(config.LOG_LEVEL);
   const db = createPool(databaseUrl);

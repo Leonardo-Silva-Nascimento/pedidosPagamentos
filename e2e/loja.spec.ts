@@ -67,6 +67,11 @@ test('timeout do provedor: novo Pix e pagamento em dobro sinalizado', async ({ p
   await page.reload();
   await expect(page.getByText('Estornar no painel do provedor')).toHaveCount(1);
   await status(page, 'Pago');
+
+  // Admin resolve a cobrança sinalizada pela própria interface.
+  page.once('dialog', (d) => void d.accept('Estorno emitido no painel do provedor'));
+  await page.getByRole('button', { name: 'Marcar como resolvido' }).click();
+  await expect(page.getByText('Estornar no painel do provedor')).toHaveCount(0);
 });
 
 test('pedido cancelado no painel aparece cancelado para o comprador', async ({ page }) => {
