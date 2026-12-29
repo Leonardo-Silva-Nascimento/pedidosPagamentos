@@ -70,11 +70,28 @@ erDiagram
 
 `webhook_events` guarda a auditoria das notificações, sem o corpo. Valores são inteiros em centavos. Migrações são arquivos SQL em `apps/api/migrations`, aplicados em ordem, com checksum e trava; correções entram em um novo arquivo.
 
+## API
+
+Contrato em [docs/openapi.yaml](docs/openapi.yaml) (OpenAPI 3.1; abra no [Swagger Editor](https://editor.swagger.io)). Os testes conferem as respostas reais contra ele.
+
+```sh
+API=http://localhost:3000/api/v1
+PRODUTO=$(curl -s "$API/products?limit=1" | node -pe 'JSON.parse(require("fs").readFileSync(0)).items[0].id')
+curl -s "$API/orders" -H 'content-type: application/json' -H "idempotency-key: $(uuidgen)" \
+  -d "{\"customer\":{\"name\":\"Ana Teste\",\"email\":\"ana@example.com\"},\"items\":[{\"productId\":\"$PRODUTO\",\"quantity\":1}]}"
+# use order.id e accessToken da resposta
+curl -s "$API/orders/<id>/payments" -H 'content-type: application/json' -H 'x-order-token: <accessToken>' -d '{"document":"11032341882"}'
+```
+
+## Deploy
+
+Plano para AWS, não aplicado, em [docs/deploy.md](docs/deploy.md): configuração, segredos, logs, alertas, rollback e backup.
+
 ## Integração de pagamento
 
 Provedor: [Pagsmile](https://docs.pagsmile.com/reference/payin/submit-a-payin/brazil/pix.md), com `/trade/pay`, `/trade/query` e webhook. A aplicação se recusa a iniciar com o endereço de produção.
 
-**Verificado no sandbox real (29/12/2026), com a credencial pública da documentação:** a autenticação e a consulta funcionam, mas criar cobranças retorna `trade-type-restricted`. Por isso o ambiente padrão usa o simulador, que segue o contrato documentado e as respostas observadas. **A criação de um Pix no sandbox real ainda não foi validada**; depende de credencial própria.
+**Verificado no sandbox real (29/12/2026), com a credencial pública da documentação:** a autenticação e a consulta funcionam, mas criar cobranças retorna `trade-type-restricted`. Por isso o ambiente padrão usa o simulador, que segue o contrato documentado e as respostas observadas. **A criação de um Pix no sandbox real ainda não foi validada**; depende de credencial própria, solicitada ao provedor. Com ela, o painel de sandbox permite simular o pagamento ([MATCH STATUS](https://pagsmile.readme.io/docs/payin-merchant-dashboard)).
 
 Para usar o sandbox no Compose, defina no `.env`: `COMPOSE_PAGSMILE_BASE_URL=https://gateway-test.pagsmile.com`, `COMPOSE_PAGSMILE_NOTIFY_URL` (URL pública HTTPS terminada em `/api/v1/webhooks/pagsmile`), `PAGSMILE_APP_ID`, `PAGSMILE_SECURITY_KEY` e `SIMULATOR_PUBLIC_URL=` vazio.
 
@@ -98,7 +115,5 @@ Ferramenta: Claude Code (Claude Opus 5.6). Etapas: pesquisa dos provedores, prop
 ## Pendências
 
 - [ ] Validar a criação de Pix com credencial própria
-- [ ] Estratégia de deploy, segredos, logs e rollback
-- [ ] OpenAPI
 - [ ] Teste E2E no repositório e teste de carga
-- [ ] Revisão dos ADRs
+- [ ] Revisão dos ADRs e do plano de deploy
