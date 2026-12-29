@@ -95,6 +95,10 @@ Provedor: [Pagsmile](https://docs.pagsmile.com/reference/payin/submit-a-payin/br
 
 Para usar o sandbox no Compose, defina no `.env`: `COMPOSE_PAGSMILE_BASE_URL=https://gateway-test.pagsmile.com`, `COMPOSE_PAGSMILE_NOTIFY_URL` (URL pública HTTPS terminada em `/api/v1/webhooks/pagsmile`), `PAGSMILE_APP_ID`, `PAGSMILE_SECURITY_KEY` e `SIMULATOR_PUBLIC_URL=` vazio.
 
+## Segurança
+
+Entradas validadas com esquemas estritos (campo extra é recusado, não ignorado), consultas parametrizadas, sessão administrativa opaca e revogável com papéis `ADMIN`/`VIEWER`, cookie `HttpOnly`+`SameSite=Strict`, segredos só em variáveis de ambiente e nunca em log. O comprador acessa o próprio pedido por um token derivado; o pagamento só é confirmado pelo backend, com webhook assinado (HMAC-SHA256) vinculado ao `trade_no` da cobrança. O conjunto de testes inclui uma bateria de regressão de segurança (forja de webhook, controle de acesso, injeção e manipulação de valores).
+
 ## Testes
 
 Os testes de integração usam PostgreSQL real e o cliente HTTP real contra o simulador. Cobrem valores manipulados, concorrência em pedidos, cobranças e webhooks, assinaturas forjadas, divergência de valor, timeouts antes e depois da criação, reconciliação e controle de acesso.
@@ -112,7 +116,7 @@ Resultados e análise do teste de carga em [docs/carga.md](docs/carga.md).
 
 ## Limitações conhecidas
 
-- Sem controle de estoque; estorno manual no painel do provedor.
+- Sem controle de estoque; o estorno é feito no painel do provedor e o administrador o registra pela ação "Marcar como resolvido".
 - Limite de requisições em memória, por instância.
 - O histórico do comprador fica no navegador em que ele comprou.
 - CNPJ alfanumérico ainda não é aceito.

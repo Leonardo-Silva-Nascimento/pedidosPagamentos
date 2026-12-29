@@ -95,6 +95,7 @@ Os logs são JSON em stdout, enviados ao CloudWatch com retenção de 30 dias. `
 
 - [ ] TLS verificado com o RDS: incluir o certificado da AWS na imagem e usar `sslmode=verify-full`.
 - [ ] Limite de requisições compartilhado (WAF ou Redis): hoje é por tarefa, então cresce com o número delas.
+- [ ] Restringir `/api/v1/webhooks` aos IPs de origem do provedor (no WAF/ALB): a assinatura já barra forja, isto reduz superfície e custo de flood.
 - [ ] Expor métricas e sinal de vida do worker.
 - [ ] Usuários de banco separados para migração e aplicação.
 - [ ] Liberar o endereço de produção do provedor, hoje bloqueado em `config.ts` de propósito.
