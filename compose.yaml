@@ -1,0 +1,68 @@
+# Ambiente local completo. Os segredos vem do .env (veja .env.example).
+x-app: &app
+  image: pedidos-pagamentos:local
+  build: .
+  environment: &app-env
+    NODE_ENV: production
+    COOKIE_SECURE: "false" # HTTP local; em producao o padrao e true
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    DATABASE_URL: postgres://app:app@db:5432/pedidos
+    ORDER_TOKEN_SECRET: ${ORDER_TOKEN_SECRET:?defina no .env}
+    SESSION_TTL_MINUTES: ${SESSION_TTL_MINUTES:-60}
+    PAGSMILE_BASE_URL: ${COMPOSE_PAGSMILE_BASE_URL:-http://simulator:4010}
+    PAGSMILE_NOTIFY_URL: ${COMPOSE_PAGSMILE_NOTIFY_URL:-http://api:3000/api/v1/webhooks/pagsmile}
+    PAGSMILE_APP_ID: ${PAGSMILE_APP_ID:?defina no .env}
+    PAGSMILE_SECURITY_KEY: ${PAGSMILE_SECURITY_KEY:?defina no .env}
+    PAGSMILE_TIMEOUT_MS: ${PAGSMILE_TIMEOUT_MS:-10000}
+    SIMULATOR_PUBLIC_URL: ${SIMULATOR_PUBLIC_URL-http://localhost:4010}
+    WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-2000}
+    METRICS_TOKEN: ${METRICS_TOKEN:-}
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment: { POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: pedidos }
+    ports: ["127.0.0.1:5433:5432"]
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d pedidos -h 127.0.0.1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *app
+    command: ["sh", "-c", "node apps/api/dist/migrate.js && node apps/api/dist/seed.js"]
+    environment:
+      <<: *app-env
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?defina no .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?defina no .env}
+    depends_on: { db: { condition: service_healthy } }
+
+  api:
+    <<: *app
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    <<: *app
+    command: ["node", "apps/api/dist/worker.js"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+
+  simulator:
+    <<: *app
+    command: ["node", "apps/simulator/dist/main.js"]
+    ports: ["127.0.0.1:4010:4010"]
+    restart: unless-stopped
+
+volumes:
+  db-data:
