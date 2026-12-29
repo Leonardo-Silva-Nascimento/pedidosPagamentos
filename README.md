@@ -99,6 +99,17 @@ Para usar o sandbox no Compose, defina no `.env`: `COMPOSE_PAGSMILE_BASE_URL=htt
 
 Os testes de integração usam PostgreSQL real e o cliente HTTP real contra o simulador. Cobrem valores manipulados, concorrência em pedidos, cobranças e webhooks, assinaturas forjadas, divergência de valor, timeouts antes e depois da criação, reconciliação e controle de acesso.
 
+Os testes E2E (Playwright) percorrem a compra no navegador, inclusive sem webhook e com timeout. Usam um ambiente Docker descartável, em portas próprias:
+
+```sh
+npx playwright install --only-shell chromium
+npm run test:stack -- up -d --build --wait api worker simulator
+npm run test:e2e
+npm run test:stack -- down -v
+```
+
+Resultados e análise do teste de carga em [docs/carga.md](docs/carga.md).
+
 ## Limitações conhecidas
 
 - Sem controle de estoque; estorno manual no painel do provedor.
@@ -115,5 +126,4 @@ Ferramenta: Claude Code (Claude Opus 5.6). Etapas: pesquisa dos provedores, prop
 ## Pendências
 
 - [ ] Validar a criação de Pix com credencial própria
-- [ ] Teste E2E no repositório e teste de carga
 - [ ] Revisão dos ADRs e do plano de deploy

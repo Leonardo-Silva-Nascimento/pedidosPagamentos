@@ -34,3 +34,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t pedidos-pagamentos:${{ github.sha }} .
+
+  e2e:
+    needs: verificar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:stack -- up -d --build --wait api worker simulator
+      - run: npm run test:e2e
+      - if: failure()
+        run: npm run test:stack -- logs --tail 100
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: playwright, path: "**/test-results/", retention-days: 7 }
