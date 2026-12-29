@@ -1,0 +1,492 @@
+openapi: 3.1.0
+info:
+  title: API de pedidos e pagamentos
+  version: 1.0.0
+  description: |
+    Valores monetários são inteiros em centavos de BRL. Toda resposta traz `x-request-id`;
+    envie o mesmo cabeçalho (8 a 64 letras, números, `_` ou `-`) para correlacionar com seus logs.
+    As listas usam cursor: repita a chamada com `cursor` igual ao `nextCursor` recebido, até ele ser `null`.
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Ambiente local
+tags:
+  - { name: Produtos }
+  - { name: Pedidos, description: Uso do comprador }
+  - { name: Autenticação }
+  - { name: Administração }
+  - { name: Integração }
+security: []
+
+paths:
+  /config:
+    get:
+      tags: [Integração]
+      operationId: getConfig
+      summary: Configuração pública usada pela interface
+      responses:
+        "200":
+          description: Configuração
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [simulatorUrl]
+                properties: { simulatorUrl: { type: [string, "null"] } }
+  /products:
+    get:
+      tags: [Produtos]
+      operationId: listProducts
+      summary: Lista os produtos à venda
+      parameters: [{ $ref: "#/components/parameters/Limit" }, { $ref: "#/components/parameters/Cursor" }]
+      responses:
+        "200": { $ref: "#/components/responses/ProductPage" }
+        "400": { $ref: "#/components/responses/Error" }
+  /products/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [Produtos]
+      operationId: getProduct
+      summary: Consulta um produto à venda
+      responses:
+        "200": { $ref: "#/components/responses/Product" }
+        "404": { $ref: "#/components/responses/Error" }
+  /orders:
+    post:
+      tags: [Pedidos]
+      operationId: createOrder
+      summary: Cria um pedido
+      description: |
+        O total é calculado no servidor. Enviar preço ou total por item é recusado com 400.
+        Repetir a mesma `Idempotency-Key` com o mesmo conteúdo devolve o pedido original com 200.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: UUID gerado uma vez por tentativa de compra
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewOrder" }
+            example:
+              customer: { name: Ana Teste, email: ana@example.com }
+              items: [{ productId: 3f0e2f5e-6f43-4a52-9a53-0a4f6f1f7c11, quantity: 2 }]
+              expectedTotalCents: 9780
+      responses:
+        "201": { $ref: "#/components/responses/CreatedOrder" }
+        "200": { $ref: "#/components/responses/CreatedOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`PRICE_CHANGED`: `expectedTotalCents` difere do total atual, devolvido em `details.totalCents`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`IDEMPOTENCY_KEY_REUSED`, `PRODUCT_UNAVAILABLE` ou `TOTAL_LIMIT_EXCEEDED`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Error" }
+  /orders/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [Pedidos]
+      operationId: getOrder
+      summary: Consulta o próprio pedido
+      security: [{ orderToken: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/Order" }
+        "404": { $ref: "#/components/responses/Error" }
+  /orders/{id}/payments:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      tags: [Pedidos]
+      operationId: createPayment
+      summary: Gera a cobrança Pix ou devolve a que já está ativa
+      description: |
+        É naturalmente idempotente: há no máximo uma cobrança ativa por pedido.
+        O CPF ou CNPJ é repassado ao provedor e não é armazenado.
+      security: [{ orderToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [document]
+              properties:
+                document: { type: string, description: "CPF ou CNPJ, com ou sem pontuação", examples: ["110.323.418-82"] }
+      responses:
+        "201":
+          description: Cobrança pronta para pagamento, com `qrCode`
+          content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } }
+        "202":
+          description: Resultado ainda incerto (por exemplo, timeout). Acompanhe em `GET /orders/{id}`; não crie outro pedido.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`ORDER_NOT_PAYABLE`: o pedido não aguarda pagamento"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Error" }
+        "502":
+          description: "`PROVIDER_REJECTED`: o provedor recusou. O motivo vem em `details.providerCode`; é possível tentar de novo."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /webhooks/pagsmile:
+    post:
+      tags: [Integração]
+      operationId: receivePagsmileNotification
+      summary: Recebe notificações de pagamento da Pagsmile
+      description: |
+        Assinatura: `v2 = hex(HMAC-SHA256(corpo original, security_key))`.
+        Entregas repetidas são aceitas sem efeito adicional. Divergências de valor respondem 200, não confirmam
+        o pagamento e ficam sinalizadas no painel.
+      parameters:
+        - name: Pagsmile-Signature
+          in: header
+          required: true
+          schema: { type: string, examples: ["t=1793527200, v2=<64 hexadecimais>"] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [app_id, trade_no, out_trade_no, trade_status, amount, currency]
+              properties:
+                app_id: { type: string }
+                trade_no: { type: string }
+                out_trade_no: { type: string }
+                trade_status: { type: string, examples: [SUCCESS] }
+                amount: { type: [string, number], examples: ["12.01"] }
+                currency: { type: string, examples: [BRL] }
+      responses:
+        "200":
+          description: Notificação aceita
+          content: { text/plain: { schema: { type: string, const: success } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /auth/login:
+    post:
+      tags: [Autenticação]
+      operationId: login
+      summary: Abre uma sessão administrativa
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Sessão aberta. O cookie `sid` é HttpOnly e SameSite=Strict.
+          headers: { Set-Cookie: { schema: { type: string } } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Session" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /auth/logout:
+    post:
+      tags: [Autenticação]
+      operationId: logout
+      summary: Encerra a sessão no servidor
+      responses:
+        "204": { description: Sessão encerrada }
+  /auth/me:
+    get:
+      tags: [Autenticação]
+      operationId: getSession
+      summary: Usuário da sessão atual
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: Usuário
+          content: { application/json: { schema: { $ref: "#/components/schemas/Session" } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /admin/products:
+    get:
+      tags: [Administração]
+      operationId: adminListProducts
+      summary: Lista todos os produtos (ADMIN ou VIEWER)
+      security: [{ session: [] }]
+      parameters: [{ $ref: "#/components/parameters/Limit" }, { $ref: "#/components/parameters/Cursor" }]
+      responses:
+        "200": { $ref: "#/components/responses/ProductPage" }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [Administração]
+      operationId: adminCreateProduct
+      summary: Cadastra um produto (ADMIN)
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf: [{ $ref: "#/components/schemas/ProductInput" }]
+              required: [sku, name, priceCents]
+      responses:
+        "201": { $ref: "#/components/responses/Product" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /admin/products/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    patch:
+      tags: [Administração]
+      operationId: adminUpdateProduct
+      summary: Altera um produto (ADMIN)
+      description: Pedidos existentes mantêm o nome e o preço da compra.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ProductInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Product" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /admin/orders:
+    get:
+      tags: [Administração]
+      operationId: adminListOrders
+      summary: Histórico de pedidos (ADMIN ou VIEWER)
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/OrderStatus" } }
+        - name: attention
+          in: query
+          description: Somente pedidos com estorno pendente ou divergência
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Página de pedidos, do mais recente para o mais antigo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/OrderSummary" } }
+                  nextCursor: { type: [integer, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /admin/orders/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [Administração]
+      operationId: adminGetOrder
+      summary: Detalhes de qualquer pedido (ADMIN ou VIEWER)
+      security: [{ session: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/Order" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /admin/orders/{id}/cancel:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      tags: [Administração]
+      operationId: adminCancelOrder
+      summary: Cancela um pedido que aguarda pagamento (ADMIN)
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties: { reason: { type: string, minLength: 3, maxLength: 200 } }
+      responses:
+        "200": { $ref: "#/components/responses/Order" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    orderToken: { type: apiKey, in: header, name: X-Order-Token, description: "`accessToken` devolvido na criação do pedido" }
+    session: { type: apiKey, in: cookie, name: sid }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    Cursor: { name: cursor, in: query, schema: { type: integer, minimum: 1 } }
+  responses:
+    Error:
+      description: Erro no formato padrão
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Product:
+      description: Produto
+      content: { application/json: { schema: { $ref: "#/components/schemas/Product" } } }
+    ProductPage:
+      description: Página de produtos
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items, nextCursor]
+            properties:
+              items: { type: array, items: { $ref: "#/components/schemas/Product" } }
+              nextCursor: { type: [integer, "null"] }
+    Order:
+      description: Pedido completo
+      content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } }
+    CreatedOrder:
+      description: Pedido criado (201) ou já existente para a mesma chave (200)
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [order, accessToken]
+            properties:
+              order: { $ref: "#/components/schemas/Order" }
+              accessToken: { type: string }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code: { type: string, examples: [VALIDATION_ERROR] }
+            message: { type: string }
+            details: { description: Varia conforme o código }
+            requestId: { type: string }
+    Session:
+      type: object
+      required: [user]
+      properties:
+        user:
+          type: object
+          required: [id, email, role]
+          properties:
+            id: { type: string, format: uuid }
+            email: { type: string }
+            role: { type: string, enum: [ADMIN, VIEWER] }
+    ProductInput:
+      type: object
+      minProperties: 1
+      properties:
+        sku: { type: string, pattern: "^[A-Z0-9-]{3,40}$" }
+        name: { type: string, minLength: 2, maxLength: 120 }
+        description: { type: string, maxLength: 1000 }
+        priceCents: { type: integer, minimum: 10, maximum: 5000000 }
+        active: { type: boolean }
+    Product:
+      type: object
+      unevaluatedProperties: false
+      required: [id, sku, name, description, priceCents, active]
+      properties:
+        id: { type: string, format: uuid }
+        sku: { type: string }
+        name: { type: string }
+        description: { type: string }
+        priceCents: { type: integer }
+        active: { type: boolean }
+    NewOrder:
+      type: object
+      additionalProperties: false
+      required: [customer, items]
+      properties:
+        customer:
+          type: object
+          additionalProperties: false
+          required: [name, email]
+          properties:
+            name: { type: string, minLength: 2, maxLength: 120 }
+            email: { type: string, format: email, maxLength: 254 }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Sem produtos repetidos
+          items:
+            type: object
+            additionalProperties: false
+            required: [productId, quantity]
+            properties:
+              productId: { type: string, format: uuid }
+              quantity: { type: integer, minimum: 1, maximum: 100 }
+        expectedTotalCents:
+          type: integer
+          minimum: 1
+          description: Total exibido ao comprador. Só detecta divergência; nunca define o valor cobrado.
+    OrderStatus: { type: string, enum: [AWAITING_PAYMENT, PAID, CANCELLED, REFUNDED] }
+    OrderSummary:
+      type: object
+      required: [id, number, status, customer, totalCents, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer }
+        status: { $ref: "#/components/schemas/OrderStatus" }
+        customer:
+          type: object
+          required: [name, email]
+          properties: { name: { type: string }, email: { type: string } }
+        totalCents: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        needsAttention: { type: boolean, description: Presente apenas na listagem administrativa }
+    Order:
+      unevaluatedProperties: false
+      allOf: [{ $ref: "#/components/schemas/OrderSummary" }]
+      type: object
+      required: [items, history, payments]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [productId, name, unitPriceCents, quantity, subtotalCents]
+            properties:
+              productId: { type: string, format: uuid }
+              name: { type: string }
+              unitPriceCents: { type: integer }
+              quantity: { type: integer }
+              subtotalCents: { type: integer }
+        history:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [from, to, actor, reason, at]
+            properties:
+              from: { oneOf: [{ $ref: "#/components/schemas/OrderStatus" }, { type: "null" }] }
+              to: { $ref: "#/components/schemas/OrderStatus" }
+              actor: { type: string, description: "`customer`, `webhook`, `reconciliation` ou `user:<id>`" }
+              reason: { type: string }
+              at: { type: string, format: date-time }
+        payments: { type: array, items: { $ref: "#/components/schemas/Payment" } }
+    Payment:
+      type: object
+      unevaluatedProperties: false
+      required: [id, status, amountCents, qrCode, reference, failureCode, refundRequired, reviewReason, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [CREATING, UNCERTAIN, PENDING, SUPERSEDED, PAID, FAILED, EXPIRED, REFUNDED]
+          description: |
+            `UNCERTAIN`: não se sabe se a cobrança foi criada; o worker está verificando.
+            `SUPERSEDED`: existe no provedor, mas perdeu o QR Code e pode ser substituída; segue monitorada.
+        amountCents: { type: integer }
+        qrCode: { type: [string, "null"], description: Presente apenas em `PENDING` }
+        reference: { type: string, description: "`out_trade_no` enviado ao provedor" }
+        failureCode: { type: [string, "null"] }
+        refundRequired: { type: boolean }
+        reviewReason: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
