@@ -1,0 +1,11 @@
+{
+  "name": "@app/simulator",
+  "private": true,
+  "type": "module",
+  "exports": "./src/simulator.ts",
+  "scripts": {
+    "dev": "tsx watch --env-file=../../.env src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json"
+  }
+}
